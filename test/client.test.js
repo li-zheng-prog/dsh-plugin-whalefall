@@ -437,152 +437,41 @@ test('missing WebGL still leaves the light background and cleanup working', () =
   assert.equal(e.frames.size + e.intervals.size, 0);
 });
 
-test('composer glow sticks to the nearest edge and writes the spot position', () => {
+test('composer does not track the pointer or write glow variables', () => {
   const e = environment(); e.plugin.apply();
-  e.frame();
-  const baseline = e.frames.size;
   const card = e.document.createElement('div');
   card.setAttribute('data-composer-card', '');
   e.body.appendChild(card);
-  assert.equal(e.document.listenerCount('pointermove'), 1);
-
-  // 卡片 rect 固定为 (0, 0, 90, 90)：指针在正右方 → 光斑落在右边中点
+  assert.equal(e.document.listenerCount('pointermove'), 0);
   e.document.emit('pointermove', { target: card, clientX: 135, clientY: 45 });
-  assert.equal(e.frames.size, baseline + 1);
-  e.frame();
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '90.0px');
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-y'), '45.0px');
-  assert.equal(e.frames.size, baseline);
-
-  // 左上方：最近的边是左边，光斑贴左边，纵向跟着指针走
-  e.document.emit('pointermove', { target: card, clientX: 20, clientY: 30 });
-  e.frame();
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '0.0px');
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-y'), '30.0px');
-
-  // 指针移出卡片：保持最后位置，不再排帧
-  e.document.emit('pointermove', { target: e.body, clientX: 200, clientY: 200 });
-  assert.equal(e.frames.size, baseline);
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '0.0px');
-
+  assert.equal(card.style.length, 0);
   e.window.__dshDeepSeekBgHandle.dispose();
-  assert.equal(e.document.listenerCount('pointermove'), 0);
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '');
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-y'), '');
 });
 
-test('reduced motion writes the spot position without a follow loop', () => {
-  const e = environment({ reduced: true }); e.plugin.apply();
-  assert.equal(e.frames.size, 0);
-  const card = e.document.createElement('div');
-  card.setAttribute('data-composer-card', '');
-  e.body.appendChild(card);
-  // 正上方：贴顶边，x 跟着指针
-  e.document.emit('pointermove', { target: card, clientX: 45, clientY: -45 });
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '45.0px');
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-y'), '0.0px');
-  // 正下方：贴底边
-  e.document.emit('pointermove', { target: card, clientX: 45, clientY: 135 });
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '45.0px');
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-y'), '90.0px');
-  assert.equal(e.frames.size, 0);
-  e.window.__dshDeepSeekBgHandle.dispose();
-  assert.equal(e.document.listenerCount('pointermove'), 0);
-  assert.equal(card.style.getPropertyValue('--dsbg-flow-x'), '');
-});
-
-test('composer glow tracks child targets and clears the old card on switch', () => {
-  const e = environment(); e.plugin.apply();
-  e.frame();
-  const baseline = e.frames.size;
-  const first = e.document.createElement('div');
-  const second = e.document.createElement('div');
-  first.setAttribute('data-composer-card', '');
-  second.setAttribute('data-composer-card', '');
-  e.body.appendChild(first);
-  e.body.appendChild(second);
-  const button = e.document.createElement('button');
-  first.appendChild(button);
-
-  // 指针命中的是卡片里的子控件，位置仍然写给卡片
-  e.document.emit('pointermove', { target: button, clientX: 135, clientY: 45 });
-  e.frame();
-  assert.equal(first.style.getPropertyValue('--dsbg-flow-x'), '90.0px');
-  assert.equal(second.style.getPropertyValue('--dsbg-flow-x'), '');
-
-  // 切到另一张卡：旧卡的变量立刻清掉，新卡下一帧写自己的位置
-  e.document.emit('pointermove', { target: second, clientX: 10, clientY: 45 });
-  assert.equal(first.style.getPropertyValue('--dsbg-flow-x'), '');
-  e.frame();
-  assert.equal(second.style.getPropertyValue('--dsbg-flow-x'), '0.0px');
-  assert.equal(second.style.getPropertyValue('--dsbg-flow-y'), '45.0px');
-
-  // 指针离开：不再排帧，位置停在最后写入值
-  e.document.emit('pointermove', { target: e.body, clientX: 200, clientY: 200 });
-  assert.equal(e.frames.size, baseline);
-  assert.equal(second.style.getPropertyValue('--dsbg-flow-x'), '0.0px');
-
-  e.window.__dshDeepSeekBgHandle.dispose();
-  assert.equal(first.style.getPropertyValue('--dsbg-flow-x'), '');
-  assert.equal(second.style.getPropertyValue('--dsbg-flow-y'), '');
-  assert.equal(e.document.listenerCount('pointermove'), 0);
-});
-
-test('composer glow styles stay registered, masked, theme-tokened and motion-aware', () => {
-  const composer = source.slice(source.indexOf('输入框卡片：深色流光描边'), source.indexOf('聊天内容玻璃'));
-  assert.match(source, /@property --dsbg-flow-x \{\s*syntax: "<length>";\s*inherits: true;\s*initial-value: 0px;/);
-  assert.match(source, /@property --dsbg-flow-y \{\s*syntax: "<length>";/);
-  assert.match(source, /@property --dsbg-flow-heat \{\s*syntax: "<number>";/);
-  assert.match(source, /@property --dsbg-flow-halo \{\s*syntax: "<number>";\s*inherits: true;\s*initial-value: 1;/);
-  assert.match(composer, /background-image: radial-gradient\(circle 440px at var\(--dsbg-flow-x\) var\(--dsbg-flow-y\),/);
-  // mask 简写会把 composite 重置成 add，exclude 必须写在简写之后，顺序不能反
-  assert.match(source, /-webkit-mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);\s*-webkit-mask-composite: xor;\s*mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);\s*mask-composite: exclude;/);
-  // 呼吸由卡片上的 halo 驱动：描边亮度 + 外发光阴影读同一个值（浅色不跑这个动画）
-  assert.match(source, /animation: dsbg-composer-halo 2\.5s steps\(60, end\) infinite alternate;/);
-  assert.match(source, /@keyframes dsbg-composer-halo \{\s*from \{ --dsbg-flow-halo: 1; \}\s*to \{ --dsbg-flow-halo: 0; \}/);
-  assert.match(source, /inset 0 0 var\(--dsbg-flow-inner-blur\) rgb\(var\(--dsbg-flow-glow\) \/ calc\(var\(--dsbg-flow-inner\) \* \(0\.26 \+ 0\.74 \* var\(--dsbg-flow-halo\)\)\)\)/);
-  assert.match(source, /0 0 var\(--dsbg-flow-outer-blur\) rgb\(var\(--dsbg-flow-glow\) \/ calc\(var\(--dsbg-flow-outer\) \* \(0\.26 \+ 0\.74 \* var\(--dsbg-flow-halo\)\)\)\)/);
-  assert.match(composer, /background-color: rgb\(var\(--dsbg-flow-line\) \/ calc\(var\(--dsbg-flow-ring\) \* \(0\.55 \+ 0\.45 \* var\(--dsbg-flow-halo\)\)\)\);/);
-  // 浅色只剩 1px 淡边：描边/内晕/外发光强度归零，投影置空，不呼吸也没有描边光斑
+test('composer keeps one static 1px edge in both themes without lights', () => {
+  const composer = source.slice(source.indexOf('/* ---------------- 输入框卡片 ----------------'),
+    source.indexOf('聊天内容玻璃'));
+  // 深色的流动描边、呼吸光晕、内/外发光和指针光斑全部移除
+  assert.doesNotMatch(source, /dsbg-flow/);
+  assert.doesNotMatch(source, /dsbg-composer-halo/);
+  assert.doesNotMatch(source, /startComposerFlow/);
+  assert.doesNotMatch(composer, /::after\s*\{/);
+  assert.doesNotMatch(composer, /radial-gradient|conic-gradient/);
+  assert.doesNotMatch(composer, /animation:/);
+  assert.doesNotMatch(composer, /--dsbg-composer-highlight|--dsbg-composer-ring/);
+  // 边界只剩 1px 内描边（跟随圆角）+ 主题投影
+  assert.match(composer, /\[data-composer-card\] \{\s*position: relative;\s*background: var\(--dsbg-composer-fill\) !important;\s*box-shadow:\s*inset 0 0 0 1px var\(--dsbg-composer-border\),\s*var\(--dsbg-composer-ambient\) !important;\s*\}/);
+  // 浅色：1px 淡边 + 近白渐变底，不投影；深色：1px 亮边 + 玻璃底 + 玻璃投影
   assert.match(source, /--dsbg-composer-border: rgba\(65, 100, 148, 0\.16\);/);
-  assert.match(source, /--dsbg-composer-highlight: transparent;/);
   assert.match(source, /--dsbg-composer-fill: linear-gradient\(172deg,\s*rgba\(255, 255, 255, 0\.97\) 0%, rgba\(250, 251, 255, 0\.95\) 34%,\s*rgba\(245, 248, 255, 0\.94\) 68%, rgba\(240, 244, 255, 0\.93\) 100%\);/);
-  assert.match(source, /background: var\(--dsbg-composer-fill\) !important;/);
   assert.match(source, /--dsbg-composer-ambient: 0 0 0 0 transparent;/);
-  assert.match(source, /--dsbg-flow-ring: 0;\n  --dsbg-flow-inner: 0;\n  --dsbg-flow-outer: 0;/);
-  assert.ok(source.includes('body:not([data-ds-dark-theme]) [data-composer-card] {\n  animation: none;\n}'));
-  assert.ok(source.includes('body:not([data-ds-dark-theme]) [data-composer-card]:not([class*="cardWorkspaceTrigger"])::after {\n  display: none;\n}'));
-  assert.ok(source.includes('body:not([data-ds-dark-theme]) [data-composer-card]::before {\n  display: none;\n}'));
-  // 深色保持原来的匀色呼吸描边、蓝色光晕和玻璃投影
-  assert.match(source, /--dsbg-flow-ring: 0\.80;/);
-  assert.match(source, /--dsbg-flow-outer: 0\.75;/);
-  assert.match(source, /--dsbg-flow-inner: 0\.36;/);
+  assert.match(source, /--dsbg-composer-border: hsla\(0, 0%, 100%, 0\.18\);/);
   assert.match(source, /--dsbg-composer-fill: rgba\(13, 15, 19, 0\.55\);/);
   assert.match(source, /--dsbg-composer-ambient: 0 0 1px 0 rgba\(0, 0, 0, 0\.2\),/);
-  assert.match(source, /--dsbg-composer-ring: transparent;/);
-  assert.doesNotMatch(source, /--dsbg-composer-edge/);
-  assert.doesNotMatch(source, /--dsbg-bloom/);
-  // 深色光晕铺开；浅色的模糊值保留是为了 box-shadow 里的 var() 仍然有效
-  assert.match(source, /--dsbg-flow-outer-blur: 10px;/);
-  assert.match(source, /--dsbg-flow-inner-blur: 15px;/);
-  assert.match(source, /--dsbg-flow-outer-blur: 22px;/);
-  assert.match(source, /--dsbg-flow-inner-blur: 30px;/);
-  assert.match(composer, /transition: --dsbg-flow-heat 200ms ease;/);
-  // 悬停：卡片停呼吸（halo 回到 1），伪元素只点亮指针光斑
-  assert.ok(source.includes('[data-composer-card]:hover {\n    animation: none;\n  }'));
-  assert.match(composer, /\[data-composer-card\]:not\(\[class\*="cardWorkspaceTrigger"\]\):hover::after \{\s*--dsbg-flow-heat: 1;\s*\}/);
-  assert.doesNotMatch(source, /dsbg-composer-breathe/);
-  assert.doesNotMatch(composer, /--dsbg-flow-aim/);
-  assert.doesNotMatch(composer, /calc\([^)]*calc\(/);
-  // 单点光斑：只有径向渐变，没有按角度铺开的 conic；每个色标都乘 heat
-  assert.doesNotMatch(composer, /conic-gradient\(/);
-  const spot = composer.slice(composer.indexOf('radial-gradient('), composer.indexOf('-webkit-mask:'));
-  assert.equal((spot.match(/var\(--dsbg-flow-heat\)/g) || []).length, 4);
-  assert.doesNotMatch(composer, /--dsbg-flow-spin/);
-  assert.doesNotMatch(composer, /dsbg-composer-flow /);
-  assert.ok(source.includes('@media (prefers-reduced-motion: reduce) {\n  [data-composer-card] {\n    animation: none;\n    transition: none;\n  }'));
-  assert.match(source, /--dsbg-flow-line: 90 175 255;/);
-  assert.match(source, /--dsbg-flow-line: 103 158 254;/);
-  assert.match(source, /\[data-composer-card\]\[class\*="cardWorkspaceTrigger"\] \{[\s\S]*?animation: none;/);
+  // 浅色仍不需要 ::before 背景模糊；深色保留玻璃模糊
+  assert.ok(source.includes('body:not([data-ds-dark-theme]) [data-composer-card]::before {\n  display: none;\n}'));
+  assert.match(composer, /\[data-composer-card\]::before \{[\s\S]*?backdrop-filter: blur\(14px\) saturate\(140%\);/);
+  // 工作区占位卡同为静态描边，也不占用宿主的 ::after 虚线
+  assert.match(composer, /\[data-composer-card\]\[class\*="cardWorkspaceTrigger"\] \{[\s\S]*?transition: none;\s*\}/);
 });
 
